@@ -1,9 +1,12 @@
-import { Component, OnInit, signal } from '@angular/core';
+import { Component, OnInit, computed, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink, Router } from '@angular/router';
-import { CurrencyPipe, DatePipe } from '@angular/common';
+import { CurrencyPipe, DatePipe, registerLocaleData } from '@angular/common';
+import localeEs from '@angular/common/locales/es';
 import { AntiquesService } from '../../core/antiques.service';
 import { AuthService } from '../../core/auth.service';
 import { Antique, AntiqueStatus, ANTIQUE_STATUS_LABELS, DEFAULT_ANTIQUE_IMAGE } from '../../models';
+
+registerLocaleData(localeEs);
 
 @Component({
   selector: 'app-antique-detail',
@@ -39,6 +42,22 @@ import { Antique, AntiqueStatus, ANTIQUE_STATUS_LABELS, DEFAULT_ANTIQUE_IMAGE } 
                     <button class="gallery-arrow gallery-arrow-right" (click)="nextImage()" [disabled]="currentIndex === images.length - 1" aria-label="Imagen siguiente">›</button>
                     <span class="gallery-counter">{{ currentIndex + 1 }} / {{ images.length }}</span>
                   }
+                  @if (auth.isAdmin) {
+                    @if (selectedUploadPath(); as path) {
+                      <button
+                        type="button"
+                        class="gallery-download-button"
+                        aria-label="Descargar imagen"
+                        [attr.aria-busy]="downloadingImage()"
+                        [disabled]="downloadingImage()"
+                        (click)="downloadImage(path)"
+                      >
+                        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                          <path d="M12 3v12m-5-5 5 5 5-5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" />
+                        </svg>
+                      </button>
+                    }
+                  }
                 </div>
                 @if (antique()!.images.length > 1) {
                   <div class="gallery-thumbs">
@@ -48,6 +67,9 @@ import { Antique, AntiqueStatus, ANTIQUE_STATUS_LABELS, DEFAULT_ANTIQUE_IMAGE } 
                       </button>
                     }
                   </div>
+                }
+                @if (auth.isAdmin && failedDownloadPath() === selectedUploadPath()) {
+                  <p class="gallery-download-error" role="alert">No se ha podido descargar la imagen.</p>
                 }
               } @else {
                 <div class="gallery-empty">
@@ -88,7 +110,7 @@ import { Antique, AntiqueStatus, ANTIQUE_STATUS_LABELS, DEFAULT_ANTIQUE_IMAGE } 
                   </div>
                 </div>
                 @if (auth.isAdmin && antique()!.price > 0) {
-                  <p class="antique-price">{{ antique()!.price | currency:'EUR':'symbol':'1.0-0' }}</p>
+                  <p class="antique-price">{{ antique()!.price | currency:'EUR':'symbol':'1.0-0':'es' }}</p>
                 }
               </div>
 
@@ -355,6 +377,54 @@ import { Antique, AntiqueStatus, ANTIQUE_STATUS_LABELS, DEFAULT_ANTIQUE_IMAGE } 
       flex-direction: column;
     }
 
+    .gallery-download-button {
+      position: absolute;
+      right: 1rem;
+      bottom: 1rem;
+      z-index: 2;
+      display: grid;
+      place-items: center;
+      width: 48px;
+      height: 48px;
+      padding: 0;
+      border: 1px solid rgba(212, 172, 98, 0.85);
+      border-radius: 50%;
+      background: rgba(5, 5, 5, 0.85);
+      color: #f8d48c;
+      cursor: pointer;
+    }
+
+    .gallery-download-button svg {
+      width: 22px;
+      height: 22px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .gallery-download-button:hover:not(:disabled),
+    .gallery-download-button:focus-visible {
+      background: #d4ac62;
+      color: #17120c;
+    }
+
+    .gallery-download-button:focus-visible {
+      outline: 2px solid #fff8ed;
+      outline-offset: 3px;
+    }
+
+    .gallery-download-button:disabled {
+      cursor: wait;
+      opacity: 0.7;
+    }
+
+    .gallery-download-error {
+      margin: 0.75rem 0 0;
+      color: #ff9a94;
+    }
+
     .gallery-main {
       flex: 1 1 auto;
       position: relative;
@@ -580,10 +650,10 @@ import { Antique, AntiqueStatus, ANTIQUE_STATUS_LABELS, DEFAULT_ANTIQUE_IMAGE } 
     .antique-price {
       margin: 0;
       color: #d4ac62;
-      font-family: 'Playfair Display', serif;
-      font-size: clamp(1.8rem, 3vw, 2.6rem);
-      font-weight: 700;
-      line-height: 1;
+      font-size: clamp(1.35rem, 2.2vw, 1.85rem);
+      font-weight: 600;
+      font-variant-numeric: lining-nums tabular-nums;
+      line-height: 1.2;
       white-space: nowrap;
       align-self: center;
     }
@@ -897,6 +967,10 @@ import { Antique, AntiqueStatus, ANTIQUE_STATUS_LABELS, DEFAULT_ANTIQUE_IMAGE } 
         gap: 0.65rem;
       }
 
+      .antique-price {
+        align-self: flex-start;
+      }
+
       .antique-title {
         font-size: clamp(2rem, 11vw, 2.8rem);
       }
@@ -1197,6 +1271,9 @@ export class AntiqueDetailComponent implements OnInit {
   antique = signal<Antique | null>(null);
   loading = signal(true);
   selectedImage = signal('');
+  selectedUploadPath = computed(() => this.antiquesService.getUploadedImagePath(this.selectedImage()));
+  downloadingImage = signal(false);
+  failedDownloadPath = signal('');
   images: string[] = [];
   currentIndex = 0;
   showDeleteModal = signal(false);
@@ -1319,6 +1396,18 @@ export class AntiqueDetailComponent implements OnInit {
   selectImage(img: string) {
     this.currentIndex = this.images.indexOf(img);
     this.selectedImage.set(img);
+  }
+
+  async downloadImage(path: string) {
+    this.downloadingImage.set(true);
+    this.failedDownloadPath.set('');
+    try {
+      await this.antiquesService.downloadImage(path);
+    } catch {
+      this.failedDownloadPath.set(path);
+    } finally {
+      this.downloadingImage.set(false);
+    }
   }
 
   onKeydown(event: KeyboardEvent) {

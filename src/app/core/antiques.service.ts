@@ -4,13 +4,16 @@ import { firstValueFrom } from 'rxjs';
 import { Antique, AntiqueStatus } from '../models';
 import { environment } from '../../environments/environment';
 
+const LOCAL_UPLOAD_ORIGIN = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?=\/uploads\/)/i;
+
 function resolveImages(antique: Antique): Antique {
   if (antique.images) {
-    antique.images = antique.images.map(img =>
-      img.startsWith('http') || img.startsWith('data:') || img.startsWith('assets/') || img.startsWith('/assets/')
-        ? img
-        : `${environment.apiUrl}${img}`
-    );
+    antique.images = antique.images.map(img => {
+      const path = img.replace(LOCAL_UPLOAD_ORIGIN, '');
+      return path.startsWith('http') || path.startsWith('data:') || path.startsWith('assets/') || path.startsWith('/assets/')
+        ? path
+        : `${environment.apiUrl}${path}`;
+    });
   }
   return antique;
 }
@@ -73,6 +76,30 @@ export class AntiquesService {
     await firstValueFrom(
       this.http.delete(`${environment.apiUrl}/api/antiques/${id}`)
     );
+  }
+
+  getUploadedImagePath(image: string): string | null {
+    try {
+      const path = decodeURIComponent(new URL(image, document.baseURI).pathname);
+      return path.startsWith('/uploads/') ? path : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async downloadImage(path: string): Promise<void> {
+    const image = await firstValueFrom(
+      this.http.get(`${environment.apiUrl}/api/upload/download`, {
+        params: { path },
+        responseType: 'blob'
+      })
+    );
+    const objectUrl = URL.createObjectURL(image);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = path.substring(path.lastIndexOf('/') + 1);
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
   }
 
   async uploadImage(file: File): Promise<string> {
