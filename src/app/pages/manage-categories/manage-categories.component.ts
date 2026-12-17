@@ -6,7 +6,7 @@ import { CategoryService } from '../../core/category.service';
 import { CatalogPiece, CategoryGroup, CategorySubcategory } from '../../models';
 
 type CatalogTarget = { type: CategoryGroup; subcategory?: CategorySubcategory };
-type CatalogDeletion = CatalogTarget & { kind: 'delete' };
+type CatalogDeletion = CatalogTarget & { kind: 'delete'; returnToType?: boolean };
 type CatalogEdit =
   | { kind: 'create'; parent?: CategoryGroup }
   | (CatalogTarget & { kind: 'rename' })
@@ -21,7 +21,7 @@ type CatalogEdit =
     <div class="page">
       <div class="content">
         <h1>Gestionar catálogo</h1>
-        @if (message()) {
+        @if (message() && !edit()) {
           <p class="status" role="status">{{ message() }}</p>
         }
         @if (loading()) {
@@ -64,7 +64,10 @@ type CatalogEdit =
                   <li>
                     <button type="button" class="type-option" [class.selected]="selected()?.type === type.type"
                       [attr.aria-pressed]="selected()?.type === type.type" (click)="selectedKey.set(type.type)">
-                      {{ type.label }}
+                      <span>{{ type.label }}</span>
+                      <span class="type-count">
+                        {{ type.subcategories.length }} {{ type.subcategories.length === 1 ? 'subcategoría' : 'subcategorías' }}
+                      </span>
                     </button>
                   </li>
                 } @empty {
@@ -111,34 +114,51 @@ type CatalogEdit =
     <dialog #editor aria-labelledby="editor-heading" (cancel)="onCancel($event)" (close)="edit.set(null)">
       @if (edit(); as action) {
         <form (ngSubmit)="save(editor, action)">
-          <h2 id="editor-heading">{{ editTitle(action) }}</h2>
+          <h2 id="editor-heading" tabindex="-1">{{ editTitle(action) }}</h2>
+          @if (message()) {
+            <p class="status dialog-status" role="status">{{ message() }}</p>
+          }
           @if (action.kind === 'delete') {
-            <p>¿Quieres eliminar <strong>{{ action.subcategory?.label ?? action.type.label }}</strong>?</p>
             @if (typeHasSubcategories(action)) {
-              <p>Elimina primero las subcategorías de este tipo.</p>
-            } @else if (impactError()) {
-              <p class="error" role="alert">{{ impactError() }}</p>
-              <button type="button" class="button" (click)="loadImpact(action)">Reintentar</button>
-            } @else if (affected(); as affectedPieces) {
-              @if (affectedPieces.length) {
-                <p>
-                  {{ action.subcategory
-                    ? 'Estas piezas quedarán en «Sin categoría» y podrás reasignarlas:'
-                    : 'Estas piezas perderán el tipo y seguirán en «Sin categoría»:' }}
-                </p>
-                <ul class="affected-list" aria-label="Piezas afectadas">
-                  @for (piece of affectedPieces; track piece.id) {
-                    <li><span>Lote n.º {{ piece.lot_number }}</span> {{ piece.name }}</li>
-                  }
-                </ul>
-              } @else {
-                <p class="empty">No hay piezas asociadas.</p>
-              }
-              @if (action.subcategory && action.subcategory.details.length) {
-                <p class="empty">También se eliminarán los detalles de esta subcategoría.</p>
-              }
+              <p>Para eliminar este tipo, borra primero sus subcategorías una a una.</p>
+              <ul class="affected-list subcategory-actions" aria-label="Subcategorías del tipo">
+                @for (subcategory of action.type.subcategories; track subcategory.key) {
+                  <li>
+                    <div>{{ subcategory.label }}</div>
+                    <button type="button" class="button danger" [disabled]="saving()"
+                      [attr.aria-label]="'Eliminar ' + subcategory.label"
+                      (click)="open(editor, { kind: 'delete', type: action.type, subcategory, returnToType: true })">
+                      Eliminar
+                    </button>
+                  </li>
+                }
+              </ul>
             } @else {
-              <p role="status">Comprobando las piezas asociadas…</p>
+              <p>¿Quieres eliminar <strong>{{ action.subcategory?.label ?? action.type.label }}</strong>?</p>
+              @if (impactError()) {
+                <p class="error" role="alert">{{ impactError() }}</p>
+                <button type="button" class="button" (click)="loadImpact(action)">Reintentar</button>
+              } @else if (affected(); as affectedPieces) {
+                @if (affectedPieces.length) {
+                  <p>
+                    {{ action.subcategory
+                      ? 'Estas piezas quedarán en «Sin categoría» y podrás reasignarlas:'
+                      : 'Estas piezas perderán el tipo y seguirán en «Sin categoría»:' }}
+                  </p>
+                  <ul class="affected-list" aria-label="Piezas afectadas">
+                    @for (piece of affectedPieces; track piece.id) {
+                      <li><span>Lote n.º {{ piece.lot_number }}</span> {{ piece.name }}</li>
+                    }
+                  </ul>
+                } @else {
+                  <p class="empty">No hay piezas asociadas.</p>
+                }
+                @if (action.subcategory && action.subcategory.details.length) {
+                  <p class="empty">También se eliminarán los detalles de esta subcategoría.</p>
+                }
+              } @else {
+                <p role="status">Comprobando las piezas asociadas…</p>
+              }
             }
           } @else if (action.kind === 'assign') {
             <p><strong>{{ action.piece.name }}</strong> · Lote n.º {{ action.piece.lot_number }}</p>
@@ -178,11 +198,20 @@ type CatalogEdit =
             <p class="error" role="alert">{{ editError() }}</p>
           }
           <div class="actions dialog-actions">
-            <button type="button" class="button" [disabled]="saving()" (click)="editor.close()">Cancelar</button>
-            <button type="submit" class="button" [class.primary]="action.kind !== 'delete'" [class.danger]="action.kind === 'delete'"
-              [disabled]="saving() || !canSave(action)">
-              {{ saving() ? 'Guardando…' : action.kind === 'delete' ? 'Confirmar eliminación' : action.kind === 'assign' ? 'Reasignar pieza' : 'Guardar' }}
-            </button>
+            @if (action.kind === 'delete' && typeHasSubcategories(action)) {
+              <button type="button" class="button" (click)="editor.close()">Cerrar</button>
+            } @else {
+              @if (action.kind === 'delete' && action.returnToType) {
+                <button type="button" class="button" [disabled]="saving()"
+                  (click)="open(editor, { kind: 'delete', type: action.type })">Volver a la lista</button>
+              } @else {
+                <button type="button" class="button" [disabled]="saving()" (click)="editor.close()">Cancelar</button>
+              }
+              <button type="submit" class="button" [class.primary]="action.kind !== 'delete'" [class.danger]="action.kind === 'delete'"
+                [disabled]="saving() || !canSave(action)">
+                {{ saving() ? 'Guardando…' : action.kind === 'delete' ? 'Confirmar eliminación' : action.kind === 'assign' ? 'Reasignar pieza' : 'Guardar' }}
+              </button>
+            }
           </div>
         </form>
       }
@@ -220,7 +249,11 @@ type CatalogEdit =
     .button.primary:hover:not(:disabled) { background: #e8c585; }
     .button.danger { color: #ffaba7; border-color: #81534f; }
     .button:disabled { opacity: .55; cursor: default; }
-    .type-option { width: 100%; text-align: left; overflow-wrap: anywhere; }
+    .type-option {
+      display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+      gap: .15rem .5rem; width: 100%; text-align: left; overflow-wrap: anywhere;
+    }
+    .type-count { color: #c9b9a2; font-size: .78rem; }
     .subcategories li, .piece-list li { padding: .55rem 0; border-top: 1px solid #3e352a; overflow-wrap: anywhere; }
     .piece-information { display: grid; gap: .1rem; min-width: 0; }
     .piece-information a { color: #f7efe3; text-underline-offset: .2em; }
@@ -228,6 +261,7 @@ type CatalogEdit =
     .empty { color: #c9b9a2; }
     .status, .error { margin: .75rem 0; }
     .status { color: #dfc28f; }
+    .dialog-status { margin: 0; }
     .error { color: #ffaba7; }
     dialog {
       inset: 0; margin: auto; padding: 1.35rem; color: #f7efe3;
@@ -249,6 +283,10 @@ type CatalogEdit =
     .affected-list li { padding: .45rem .7rem; overflow-wrap: anywhere; }
     .affected-list li + li { border-top: 1px solid #3e352a; }
     .affected-list span { margin-right: .4rem; }
+    .subcategory-actions li {
+      display: flex; align-items: center; justify-content: space-between; gap: .75rem;
+    }
+    .subcategory-actions .button { flex-shrink: 0; }
     .dialog-actions { justify-content: flex-end; margin-top: .6rem; }
     button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
       outline: 2px solid #e8c585; outline-offset: 2px;
@@ -313,7 +351,15 @@ export class ManageCategoriesComponent implements OnInit {
       const previous = types.find(type => type.type === action.piece.type);
       this.selectAssignmentType(previous?.type ?? (types.length === 1 ? types[0].type : ''));
     }
-    dialog.showModal();
+    if (dialog.open) {
+      requestAnimationFrame(() => {
+        if (dialog.open && this.edit() === action) {
+          dialog.querySelector<HTMLElement>('#editor-heading')?.focus();
+        }
+      });
+    } else {
+      dialog.showModal();
+    }
     if (action.kind === 'delete' && !this.typeHasSubcategories(action)) {
       void this.loadImpact(action);
     }
@@ -366,6 +412,9 @@ export class ManageCategoriesComponent implements OnInit {
       return action.parent ? `Nueva subcategoría en ${action.parent.label}` : 'Nuevo tipo de pieza';
     }
     if (action.kind === 'assign') return 'Reasignar categoría';
+    if (action.kind === 'delete' && this.typeHasSubcategories(action)) {
+      return `Subcategorías de ${action.type.label}`;
+    }
     const subject = action.subcategory ? 'subcategoría' : 'tipo';
     return action.kind === 'rename' ? `Renombrar ${subject}` : `Eliminar ${subject}`;
   }
@@ -377,6 +426,7 @@ export class ManageCategoriesComponent implements OnInit {
   async save(dialog: HTMLDialogElement, action: CatalogEdit) {
     if (this.saving() || !this.canSave(action)) return;
     const label = this.name.trim();
+    const returnToType = action.kind === 'delete' && action.returnToType;
     this.saving.set(true);
     this.editError.set('');
     try {
@@ -403,20 +453,31 @@ export class ManageCategoriesComponent implements OnInit {
       } else {
         await this.categoryService.deleteType(action.type.type);
       }
+
+      const confirmation = action.kind === 'delete'
+        ? `Se ha eliminado «${action.subcategory?.label ?? action.type.label}».`
+        : action.kind === 'assign' ? 'Pieza reasignada.' : 'Cambios guardados.';
+      if (!returnToType) dialog.close();
+      this.message.set(confirmation);
+      await this.load();
+
+      if (returnToType) {
+        const type = this.groups().find(group => group.type === action.type.type);
+        if (type && !this.loadError()) {
+          this.open(dialog, { kind: 'delete', type });
+          this.message.set(confirmation);
+        } else {
+          dialog.close();
+        }
+      } else if (!this.loadError() && action.kind === 'create' && !action.parent) {
+        const created = this.groups().find(group => group.label === label);
+        if (created) this.selectedKey.set(created.type);
+      }
     } catch (error) {
       this.editError.set(this.errorMessage(error, 'No se ha podido aplicar el cambio.'));
       return;
     } finally {
       this.saving.set(false);
-    }
-
-    dialog.close();
-    this.message.set(action.kind === 'delete' ? 'Eliminado correctamente.'
-      : action.kind === 'assign' ? 'Pieza reasignada.' : 'Cambios guardados.');
-    await this.load();
-    if (!this.loadError() && action.kind === 'create' && !action.parent) {
-      const created = this.groups().find(group => group.label === label);
-      if (created) this.selectedKey.set(created.type);
     }
   }
 
