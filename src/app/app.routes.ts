@@ -42,6 +42,11 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/manage-users/manage-users.component').then(m => m.ManageUsersComponent)
       },
       {
+        path: 'gestionar-catalogo',
+        canActivate: [adminGuard],
+        loadComponent: () => import('./pages/manage-categories/manage-categories.component').then(m => m.ManageCategoriesComponent)
+      },
+      {
         path: 'reservadas',
         canActivate: [adminGuard],
         loadComponent: () => import('./pages/reserved/reserved.component').then(m => m.ReservedComponent)

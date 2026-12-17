@@ -2,9 +2,15 @@ import { Component, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { AntiquesService } from '../../core/antiques.service';
+import { CategoryService } from '../../core/category.service';
 import { AntiqueCardComponent } from '../../components/antique-card/antique-card.component';
 import { Antique, AntiqueStatus, ANTIQUE_STATUS_LABELS } from '../../models';
 import { AuthService } from '../../core/auth.service';
+
+interface SubcategoryFilter {
+  type: string;
+  key: string;
+}
 
 @Component({
   selector: 'app-collection',
@@ -135,13 +141,14 @@ import { AuthService } from '../../core/auth.service';
               <div class="filter-panel-body">
                 @if (openFilter === 'type') {
                   <button class="filter-option" [class.selected]="!selectedType" (click)="selectType('')">Todos los tipos</button>
-                  <button class="filter-option" [class.selected]="selectedType==='antiguedad'" (click)="selectType('antiguedad')">Antigüedades</button>
-                  <button class="filter-option" [class.selected]="selectedType==='papeleria'" (click)="selectType('papeleria')">Papelería</button>
+                  @for (type of availableTypes; track type) {
+                    <button class="filter-option" [class.selected]="selectedType === type" (click)="selectType(type)">{{ typeLabel(type) }}</button>
+                  }
                 }
                 @if (openFilter === 'subcategory') {
-                  <button class="filter-option" [class.selected]="!selectedSubcategory" (click)="selectSubcategory('')">Todas las categorías</button>
-                  @for (sub of availableSubcategories; track sub) {
-                    <button class="filter-option" [class.selected]="selectedSubcategory===sub" (click)="selectSubcategory(sub)">{{ subLabel(sub) }}</button>
+                  <button class="filter-option" [class.selected]="!selectedSubcategory" (click)="selectSubcategory(null)">Todas las categorías</button>
+                  @for (sub of availableSubcategories; track sub.type + '/' + sub.key) {
+                    <button class="filter-option" [class.selected]="isSelectedSubcategory(sub.type, sub.key)" (click)="selectSubcategory(sub)">{{ subLabel(sub) }}</button>
                   }
                 }
                 @if (openFilter === 'detail') {
@@ -1167,7 +1174,7 @@ export class CollectionComponent implements OnInit {
   loading = signal(true);
   searchTerm = '';
   selectedType = '';
-  selectedSubcategory = '';
+  selectedSubcategory: SubcategoryFilter | null = null;
   selectedDetail = '';
   selectedStatus: AntiqueStatus | 'sin-estado' | '' = '';
   filterYearEra = '';
@@ -1219,21 +1226,33 @@ export class CollectionComponent implements OnInit {
     mapas: 'Mapas', carteles: 'Carteles', otros: 'Otros',
   };
 
-  get availableSubcategories(): string[] {
-    let items = this.antiques();
-    if (this.selectedType) items = items.filter(a => a.type === this.selectedType);
-    return [...new Set(items.map(a => a.subcategory).filter(Boolean))].sort();
+  get availableTypes(): string[] {
+    const types = this.categoryService.groups().map(group => group.type);
+    const usedTypes = this.antiques().map(antique => antique.type).filter((type): type is string => !!type);
+    return [...new Set([...types, ...usedTypes])];
+  }
+
+  get availableSubcategories(): SubcategoryFilter[] {
+    const categories = new Map<string, SubcategoryFilter>();
+    for (const antique of this.antiques()) {
+      if (antique.type && antique.subcategory && (!this.selectedType || this.selectedType === antique.type)) {
+        const category = { type: antique.type, key: antique.subcategory };
+        categories.set(JSON.stringify([category.type, category.key]), category);
+      }
+    }
+    return [...categories.values()].sort((a, b) => this.subLabel(a).localeCompare(this.subLabel(b), 'es'));
   }
 
   get availableDetails(): string[] {
-    let items = this.antiques();
+    let items = this.antiques().filter(antique => antique.subcategory);
     if (this.selectedType) items = items.filter(a => a.type === this.selectedType);
-    if (this.selectedSubcategory) items = items.filter(a => a.subcategory === this.selectedSubcategory);
+    if (this.selectedSubcategory) items = items.filter(a => this.isSelectedSubcategory(a.type, a.subcategory));
     return [...new Set(items.map(a => a.detail).filter(Boolean))].sort();
   }
 
   constructor(
     private antiquesService: AntiquesService,
+    private categoryService: CategoryService,
     private route: ActivatedRoute,
     public auth: AuthService
   ) {}
@@ -1245,7 +1264,7 @@ export class CollectionComponent implements OnInit {
       this.route.queryParams.subscribe(params => {
         if (params['tipo']) {
           this.selectedType = params['tipo'];
-          this.selectedSubcategory = '';
+          this.selectedSubcategory = null;
           this.selectedDetail = '';
         }
         this.applyFilters();
@@ -1265,11 +1284,18 @@ export class CollectionComponent implements OnInit {
   }
 
   typeLabel(t: string): string {
-    return t === 'antiguedad' ? 'Antigüedades' : 'Papelería';
+    return this.categoryService.typeLabel(t)
+      ?? (t === 'antiguedad' ? 'Antigüedades' : t === 'papeleria' ? 'Papelería' : t);
   }
 
-  subLabel(key: string): string {
-    return this.subcategoryLabels[key] ?? key;
+  subLabel({ type, key }: SubcategoryFilter): string {
+    const label = this.categoryService.subcategoryLabel(type, key) ?? this.subcategoryLabels[key] ?? key;
+    return this.selectedType ? label : `${label} · ${this.typeLabel(type)}`;
+  }
+
+  isSelectedSubcategory(type: string | null, key: string | null): boolean {
+    const category = this.selectedSubcategory;
+    return !!category && category.type === type && category.key === key;
   }
 
   detLabel(key: string): string {
@@ -1334,14 +1360,14 @@ export class CollectionComponent implements OnInit {
 
   selectType(val: string) {
     this.selectedType = val;
-    this.selectedSubcategory = '';
+    this.selectedSubcategory = null;
     this.selectedDetail = '';
     this.resetAdvancedValues();
     this.openFilter = null;
     this.applyFilters();
   }
 
-  selectSubcategory(val: string) {
+  selectSubcategory(val: SubcategoryFilter | null) {
     this.selectedSubcategory = val;
     this.selectedDetail = '';
     this.resetAdvancedValues();
@@ -1369,7 +1395,7 @@ export class CollectionComponent implements OnInit {
 
   clearAll() {
     this.selectedType = '';
-    this.selectedSubcategory = '';
+    this.selectedSubcategory = null;
     this.selectedDetail = '';
     this.selectedStatus = '';
     this.resetAdvancedValues();
@@ -1438,23 +1464,23 @@ export class CollectionComponent implements OnInit {
   }
 
   showsDocumentFilters(): boolean {
-    return ['libros', 'documentos', 'varios'].includes(this.selectedSubcategory);
+    return ['libros', 'documentos', 'varios'].includes(this.selectedSubcategory?.key ?? '');
   }
 
   showsCenturyFilter(): boolean {
-    return ['pintura', 'escultura', 'fotos', 'revistas', 'filatelia', 'varios'].includes(this.selectedSubcategory);
+    return ['pintura', 'escultura', 'fotos', 'revistas', 'filatelia', 'varios'].includes(this.selectedSubcategory?.key ?? '');
   }
 
   showsElementFilter(): boolean {
-    return ['escultura', 'varios'].includes(this.selectedSubcategory);
+    return ['escultura', 'varios'].includes(this.selectedSubcategory?.key ?? '');
   }
 
   showsThemeFilter(): boolean {
-    return ['pintura', 'escultura', 'fotos', 'revistas', 'filatelia', 'varios'].includes(this.selectedSubcategory);
+    return ['pintura', 'escultura', 'fotos', 'revistas', 'filatelia', 'varios'].includes(this.selectedSubcategory?.key ?? '');
   }
 
   showsSignatureFilter(): boolean {
-    return ['pintura', 'escultura', 'varios'].includes(this.selectedSubcategory);
+    return ['pintura', 'escultura', 'varios'].includes(this.selectedSubcategory?.key ?? '');
   }
 
   activeFilterTags(): { key: string; label: string }[] {
@@ -1484,12 +1510,12 @@ export class CollectionComponent implements OnInit {
     const clear: Record<string, () => void> = {
       type: () => {
         this.selectedType = '';
-        this.selectedSubcategory = '';
+        this.selectedSubcategory = null;
         this.selectedDetail = '';
         this.resetAdvancedValues();
       },
       subcategory: () => {
-        this.selectedSubcategory = '';
+        this.selectedSubcategory = null;
         this.selectedDetail = '';
         this.resetAdvancedValues();
       },
@@ -1544,8 +1570,8 @@ export class CollectionComponent implements OnInit {
       );
     }
     if (this.selectedType) result = result.filter(a => a.type === this.selectedType);
-    if (this.selectedSubcategory) result = result.filter(a => a.subcategory === this.selectedSubcategory);
-    if (this.selectedDetail) result = result.filter(a => a.detail === this.selectedDetail);
+    if (this.selectedSubcategory) result = result.filter(a => this.isSelectedSubcategory(a.type, a.subcategory));
+    if (this.selectedDetail) result = result.filter(a => a.subcategory && a.detail === this.selectedDetail);
     if (this.selectedStatus === 'sin-estado') result = result.filter(a => !a.status);
     if (this.selectedStatus && this.selectedStatus !== 'sin-estado') result = result.filter(a => a.status === this.selectedStatus);
     if (this.filterYearEra) result = result.filter(a => this.contains(a.year_era, this.filterYearEra));

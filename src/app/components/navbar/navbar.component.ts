@@ -19,6 +19,7 @@ import { AuthService } from '../../core/auth.service';
           <a routerLink="/coleccion" routerLinkActive="active" class="nav-link">Colección</a>
           @if (auth.isAdmin) {
             <a routerLink="/subir" routerLinkActive="active" class="nav-link">Subir Pieza</a>
+            <a routerLink="/gestionar-catalogo" routerLinkActive="active" class="nav-link">Gestionar catálogo</a>
             <a routerLink="/usuarios" routerLinkActive="active" class="nav-link">Usuarios</a>
             <a routerLink="/reservadas" routerLinkActive="active" class="nav-link">Reservadas</a>
           }
@@ -58,6 +59,7 @@ import { AuthService } from '../../core/auth.service';
           <a routerLink="/coleccion" class="nav-mobile-link" (click)="closeMenu()">Colección</a>
           @if (auth.isAdmin) {
             <a routerLink="/subir" class="nav-mobile-link" (click)="closeMenu()">Subir Pieza</a>
+            <a routerLink="/gestionar-catalogo" class="nav-mobile-link" (click)="closeMenu()">Gestionar catálogo</a>
             <a routerLink="/usuarios" class="nav-mobile-link" (click)="closeMenu()">Usuarios</a>
             <a routerLink="/reservadas" class="nav-mobile-link" (click)="closeMenu()">Reservadas</a>
           }
@@ -232,6 +234,13 @@ import { AuthService } from '../../core/auth.service';
       cursor: pointer;
       color: var(--color-accent-light);
       font-family: inherit;
+    }
+    @media (max-width: 1320px) {
+      .nav-container {
+        padding: 0 1.5rem;
+        grid-template-columns: minmax(220px, 1fr) auto minmax(120px, 1fr);
+      }
+      .nav-links { gap: 1.25rem; }
     }
     @media (max-width: 920px) {
       .nav-container {

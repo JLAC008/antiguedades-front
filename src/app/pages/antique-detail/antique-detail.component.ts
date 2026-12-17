@@ -3,6 +3,7 @@ import { ActivatedRoute, RouterLink, Router } from '@angular/router';
 import { CurrencyPipe, DatePipe, registerLocaleData } from '@angular/common';
 import localeEs from '@angular/common/locales/es';
 import { AntiquesService } from '../../core/antiques.service';
+import { CategoryService } from '../../core/category.service';
 import { AuthService } from '../../core/auth.service';
 import { Antique, AntiqueStatus, ANTIQUE_STATUS_LABELS, DEFAULT_ANTIQUE_IMAGE } from '../../models';
 
@@ -99,11 +100,16 @@ registerLocaleData(localeEs);
                     <p class="antique-era">{{ antique()!.year_era }}</p>
                   }
                   <div class="antique-badge-row">
-                    <span class="antique-badge">{{ antique()!.type === 'antiguedad' ? 'Antigüedades' : 'Papelería' }}</span>
-                    @if (antique()!.subcategory) {
-                      <span class="antique-badge">{{ subLabel(antique()!.subcategory) }}</span>
+                    @if (antique()!.type; as type) {
+                      <span class="antique-badge">{{ typeLabel(type) }}</span>
+                      @if (antique()!.subcategory; as subcategory) {
+                        <span class="antique-badge">{{ subLabel(type, subcategory) }}</span>
+                      }
                     }
-                    @if (antique()!.detail) {
+                    @if (!antique()!.subcategory) {
+                      <span class="antique-badge">Sin categoría</span>
+                    }
+                    @if (antique()!.subcategory && antique()!.detail) {
                       <span class="antique-badge">{{ detLabel(antique()!.detail) }}</span>
                     }
                     <span class="antique-badge">{{ antique()!.condition }}</span>
@@ -125,7 +131,7 @@ registerLocaleData(localeEs);
                   <div class="info-specs-col">
                     <h3 class="section-label">Detalles</h3>
                     <div class="specs-grid">
-                      @if (antique()!.type === 'antiguedad') {
+                      @if (antique()!.type !== 'papeleria') {
                         @if (antique()!.country) {
                           <div class="spec-item">
                             <span class="spec-label"><span class="spec-icon">◎</span> País</span>
@@ -1347,6 +1353,7 @@ export class AntiqueDetailComponent implements OnInit {
   constructor(
     private route: ActivatedRoute,
     private antiquesService: AntiquesService,
+    private categoryService: CategoryService,
     public auth: AuthService,
     private router: Router
   ) {}
@@ -1367,8 +1374,13 @@ export class AntiqueDetailComponent implements OnInit {
     }
   }
 
-  subLabel(key: string): string {
-    return this.subcategoryLabels[key] ?? key;
+  typeLabel(type: string): string {
+    return this.categoryService.typeLabel(type)
+      ?? (type === 'antiguedad' ? 'Antigüedades' : type === 'papeleria' ? 'Papelería' : type);
+  }
+
+  subLabel(type: string, key: string): string {
+    return this.categoryService.subcategoryLabel(type, key) ?? this.subcategoryLabels[key] ?? key;
   }
 
   detLabel(key: string): string {

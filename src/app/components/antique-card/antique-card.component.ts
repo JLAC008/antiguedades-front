@@ -1,5 +1,6 @@
-import { Component, Input } from '@angular/core';
+import { Component, Input, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { CategoryService } from '../../core/category.service';
 import { Antique, ANTIQUE_STATUS_LABELS, DEFAULT_ANTIQUE_IMAGE } from '../../models';
 
 @Component({
@@ -331,6 +332,7 @@ import { Antique, ANTIQUE_STATUS_LABELS, DEFAULT_ANTIQUE_IMAGE } from '../../mod
 export class AntiqueCardComponent {
   @Input() antique!: Antique;
   defaultImage = DEFAULT_ANTIQUE_IMAGE;
+  private readonly categoryService = inject(CategoryService);
 
   statusLabel(): string {
     return this.antique.status ? ANTIQUE_STATUS_LABELS[this.antique.status] : '';
@@ -350,6 +352,11 @@ export class AntiqueCardComponent {
       varios: 'Varios',
     };
 
-    return labels[this.antique?.subcategory] ?? (this.antique?.type === 'papeleria' ? 'Papelería' : 'Antigüedad');
+    const { type, subcategory } = this.antique;
+    if (!type || !subcategory) return 'Sin categoría';
+    return this.categoryService.subcategoryLabel(type, subcategory)
+      ?? labels[subcategory]
+      ?? this.categoryService.typeLabel(type)
+      ?? (type === 'papeleria' ? 'Papelería' : type === 'antiguedad' ? 'Antigüedad' : type);
   }
 }

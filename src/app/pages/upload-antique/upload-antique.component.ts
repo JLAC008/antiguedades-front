@@ -52,9 +52,14 @@ import { Antique, AntiqueStatus, AntiqueType, ANTIQUE_STATUS_LABELS, CategoryGro
                   <div class="form-group">
                     <label class="form-label">Tipo <span class="required">*</span></label>
                     <select class="form-select" [(ngModel)]="form.type" name="edit-type" (change)="onTypeChange()">
-                      <option value="antiguedad">Antigüedades</option>
-                      <option value="papeleria">Papelería</option>
+                      <option value="">Seleccionar...</option>
+                      @for (group of categories(); track group.type) {
+                        <option [value]="group.type">{{ group.label }}</option>
+                      }
                     </select>
+                    @if (!categories().length) {
+                      <a routerLink="/gestionar-catalogo">Gestionar tipos de pieza</a>
+                    }
                   </div>
                   <div class="form-group">
                     <label class="form-label">Subcategoría <span class="required">*</span></label>
@@ -64,6 +69,9 @@ import { Antique, AntiqueStatus, AntiqueType, ANTIQUE_STATUS_LABELS, CategoryGro
                         <option [value]="sub.key">{{ sub.label }}</option>
                       }
                     </select>
+                    @if (form.type && !subcategoriesForType.length) {
+                      <a routerLink="/gestionar-catalogo">Añadir una subcategoría</a>
+                    }
                   </div>
                   @if (hasDetail(form.subcategory)) {
                     <div class="form-group">
@@ -78,7 +86,7 @@ import { Antique, AntiqueStatus, AntiqueType, ANTIQUE_STATUS_LABELS, CategoryGro
                   }
                 </div>
               </div>
-              @if (category() === 'antiguedad') {
+              @if (category() !== 'papeleria') {
                 <div class="form-grid">
                   <div class="form-col">
                     <div id="form-basic" class="form-section-title">Información básica</div>
@@ -429,7 +437,7 @@ import { Antique, AntiqueStatus, AntiqueType, ANTIQUE_STATUS_LABELS, CategoryGro
                           }
                         </div>
                       }
-                      @if (form.type === 'antiguedad') {
+                      @if (form.type !== 'papeleria') {
                         <div class="rv-row">
                           @if (form.country) {
                             <div class="rv-cell">
@@ -1453,7 +1461,7 @@ export class UploadAntiqueComponent implements OnInit {
     return {
       name: '',
       allow_duplicate_name: false,
-      type: 'antiguedad' as AntiqueType,
+      type: 'antiguedad',
       subcategory: '',
       detail: '',
       country: '',
@@ -1476,7 +1484,7 @@ export class UploadAntiqueComponent implements OnInit {
   }
 
   get categoryLabel(): string {
-    return this.category() === 'papeleria' ? 'Papelería' : 'Antigüedades';
+    return this.categoryService.typeLabel(this.category()) ?? this.category();
   }
 
   get subcategoryLabel(): string {
@@ -1647,7 +1655,11 @@ export class UploadAntiqueComponent implements OnInit {
   }
 
   async ngOnInit() {
-    this.categories.set(await this.categoryService.getCategories());
+    try {
+      this.categories.set(await this.categoryService.getCategories());
+    } catch {
+      this.error.set('No se han podido cargar los tipos de pieza.');
+    }
     this.conditions.set(await this.conditionService.getConditions());
     const id = this.route.snapshot.paramMap.get('id');
     if (id) {
@@ -1655,13 +1667,13 @@ export class UploadAntiqueComponent implements OnInit {
       this.editId = id;
       const antique = await this.antiquesService.getById(id);
       if (antique) {
-        this.category.set(antique.type);
+        this.category.set(antique.type ?? '');
         this.form = {
           name: antique.name,
           allow_duplicate_name: antique.allow_duplicate_name ?? false,
-          type: antique.type,
+          type: antique.type ?? '',
           subcategory: antique.subcategory ?? '',
-          detail: antique.detail ?? '',
+          detail: antique.subcategory ? antique.detail ?? '' : '',
           country: antique.country ?? '',
           region: antique.region ?? '',
           element: antique.element ?? '',
@@ -1681,6 +1693,13 @@ export class UploadAntiqueComponent implements OnInit {
         };
         this.existingImages.set([...antique.images]);
       }
+    } else {
+      const groups = this.categories();
+      this.form.type = groups.find(group => group.type === this.form.type && group.subcategories.length)?.type
+        ?? groups.find(group => group.subcategories.length)?.type
+        ?? groups[0]?.type
+        ?? '';
+      this.category.set(this.form.type);
     }
   }
 

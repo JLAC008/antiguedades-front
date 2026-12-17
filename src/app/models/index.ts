@@ -8,7 +8,7 @@ export interface Catalog {
   antiques_count?: number;
 }
 
-export type AntiqueType = 'antiguedad' | 'papeleria';
+export type AntiqueType = string;
 
 export type AntiqueStatus = 'reservado' | 'pagado' | 'enviado';
 
@@ -26,8 +26,8 @@ export interface Antique {
   catalog_id: string | null;
   name: string;
   allow_duplicate_name: boolean;
-  type: AntiqueType;
-  subcategory: string;
+  type: AntiqueType | null;
+  subcategory: string | null;
   detail: string;
   country: string;
   region: string;
@@ -70,7 +70,15 @@ export interface CategorySubcategory {
 
 export interface CategoryGroup {
   type: AntiqueType;
+  label: string;
   subcategories: CategorySubcategory[];
+}
+
+export interface CatalogPiece {
+  id: string;
+  lot_number: number;
+  name: string;
+  type: AntiqueType | null;
 }
 
 export type UserRole = 'superuser' | 'admin' | 'user';

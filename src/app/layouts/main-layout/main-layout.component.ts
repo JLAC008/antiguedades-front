@@ -1,7 +1,8 @@
-import { Component, inject } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
 import { RouterLink, RouterOutlet } from '@angular/router';
 import { NavbarComponent } from '../../components/navbar/navbar.component';
 import { AuthService } from '../../core/auth.service';
+import { CategoryService } from '../../core/category.service';
 
 @Component({
   selector: 'app-main-layout',
@@ -39,7 +40,11 @@ import { AuthService } from '../../core/auth.service';
     </footer>
   `,
   styles: [`
-    main { min-height: calc(100vh - 64px); }
+    main {
+      --page-min-height: calc(100vh - 64px);
+      min-height: var(--page-min-height);
+      background: #10100f;
+    }
     .site-footer {
       background:
         linear-gradient(180deg, #171717 0%, #10100f 100%);
@@ -145,6 +150,11 @@ import { AuthService } from '../../core/auth.service';
     }
   `]
 })
-export class MainLayoutComponent {
+export class MainLayoutComponent implements OnInit {
   auth = inject(AuthService);
+  private readonly categoryService = inject(CategoryService);
+
+  ngOnInit() {
+    void this.categoryService.getCategories().catch(() => undefined);
+  }
 }
